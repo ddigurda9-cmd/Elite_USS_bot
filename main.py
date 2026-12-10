@@ -8,14 +8,16 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command, CommandStart
 from aiogram.types import (
     Message, CallbackQuery, LabeledPrice, PreCheckoutQuery,
-    InlineKeyboardMarkup, InlineKeyboardButton,
+    InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo,
 )
+from aiohttp import web
 
 logging.basicConfig(level=logging.INFO)
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
 ADMIN_IDS = {int(x.strip()) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().isdigit()}
 SUPPORT_USERNAME = os.getenv("SUPPORT_USERNAME", "")
 DB_PATH = os.getenv("DB_PATH", "elite_uss.db")
+WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
 
 # Demo entries only. Replace with real supplier-backed plans and prices before sales.
 PRODUCTS = {
@@ -46,11 +48,18 @@ def is_admin(user_id: int) -> bool:
     return user_id in ADMIN_IDS
 
 def main_menu():
-    return InlineKeyboardMarkup(inline_keyboard=[
+    rows = []
+    if WEBAPP_URL.startswith("https://"):
+        rows.append([InlineKeyboardButton(
+            text="✨ Открыть ELITE_USS",
+            web_app=WebAppInfo(url=WEBAPP_URL)
+        )])
+    rows.extend([
         [InlineKeyboardButton(text="🌍 Каталог eSIM", callback_data="catalog")],
         [InlineKeyboardButton(text="📦 Мои заказы", callback_data="orders")],
         [InlineKeyboardButton(text="💬 Поддержка", callback_data="support")],
     ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 def catalog_menu():
     rows = []
@@ -184,6 +193,22 @@ async def deliver(message: Message, bot: Bot):
     await bot.send_message(row["user_id"], f"🎉 Заказ #{order_id} обработан.\nДанные активации eSIM:\n{details}")
     await message.answer(f"Заказ #{order_id} отмечен выполненным.")
 
+async def miniapp_page(request):
+    return web.FileResponse("index.html")
+
+async def health(request):
+    return web.json_response({"status": "ok", "app": "ELITE_USS"})
+
+async def run_web_server():
+    app = web.Application()
+    app.router.add_get("/", miniapp_page)
+    app.router.add_get("/health", health)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", "8080")))
+    await site.start()
+    logging.info("Mini App web server started")
+
 async def main():
     if not BOT_TOKEN:
         raise RuntimeError("Set BOT_TOKEN in Railway Variables.")
@@ -201,7 +226,7 @@ async def main():
     dp.callback_query.register(support, F.data == "support")
     dp.callback_query.register(home, F.data == "home")
     dp.callback_query.register(buy, F.data.startswith("buy:"))
-    await dp.start_polling(bot)
+    await asyncio.gather(dp.start_polling(bot), run_web_server())
 
 if __name__ == "__main__":
     asyncio.run(main())
