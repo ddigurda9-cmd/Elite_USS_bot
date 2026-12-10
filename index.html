@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090909">
+  <title>ELITE_USS</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root{color-scheme:dark;--gold:#d8b568;--muted:#a59b88;--panel:#151515}
+    *{box-sizing:border-box}
+    body{margin:0;background:#090909;color:#f7f3ea;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100vh}
+    main{max-width:560px;margin:0 auto;padding:24px 18px calc(30px + env(safe-area-inset-bottom))}
+    header{display:flex;align-items:center;justify-content:space-between;padding:10px 2px 24px}
+    .brand{font-size:22px;font-weight:800;letter-spacing:2px;color:var(--gold)}
+    .tag{font-size:10px;letter-spacing:1.5px;border:1px solid #6e592f;color:var(--gold);padding:7px 10px;border-radius:20px}
+    .hero{border:1px solid #5b4929;border-radius:22px;padding:24px 20px;background:linear-gradient(145deg,#1c1a16,#101010 65%);box-shadow:0 12px 40px #0008}
+    .eyebrow{color:var(--gold);font-size:11px;letter-spacing:2px;font-weight:700}
+    h1{font-size:32px;line-height:1.12;margin:12px 0}
+    .sub{color:var(--muted);font-size:14px;line-height:1.55;margin:0}
+    .section-title{font-size:13px;color:var(--gold);letter-spacing:1.5px;margin:28px 2px 12px}
+    .item{display:flex;align-items:center;gap:14px;background:var(--panel);border:1px solid #28251f;border-radius:16px;padding:16px;margin-bottom:10px}
+    .globe{width:42px;height:42px;display:grid;place-items:center;border-radius:13px;background:#282116;font-size:21px}
+    .item strong{display:block;font-size:15px;margin-bottom:4px}
+    .item small{color:var(--muted);font-size:12px}
+    .soon{margin-left:auto;color:var(--gold);font-size:10px;letter-spacing:1px}
+    .note{border-left:2px solid var(--gold);padding:10px 13px;color:var(--muted);font-size:12px;line-height:1.5;margin-top:18px}
+    button{width:100%;margin-top:22px;border:0;border-radius:14px;padding:16px;background:linear-gradient(100deg,#b38a42,#e4c77f);color:#17130b;font-weight:800;font-size:14px}
+    footer{text-align:center;color:#716b60;font-size:10px;letter-spacing:1.5px;margin-top:26px}
+  </style>
+</head>
+<body>
+  <main>
+    <header><div class="brand">ELITE_USS</div><div class="tag">PREMIUM eSIM</div></header>
+    <section class="hero">
+      <div class="eyebrow">WELCOME TO ELITE_USS</div>
+      <h1>Связь без<br>границ.</h1>
+      <p class="sub" id="greeting">Твой цифровой магазин eSIM. Скоро здесь появятся тарифы и управление заказами.</p>
+    </section>
+    <div class="section-title">НАПРАВЛЕНИЯ</div>
+    <div class="item"><div class="globe">🌍</div><div><strong>Europe eSIM</strong><small>Планы для поездок по Европе</small></div><div class="soon">СКОРО</div></div>
+    <div class="item"><div class="globe">✈️</div><div><strong>Global eSIM</strong><small>Связь в разных странах</small></div><div class="soon">СКОРО</div></div>
+    <div class="note">Это первая версия Mini App. Каталог, реальные тарифы и оформление заказов подключим после настройки поставщика eSIM.</div>
+    <button id="close">Вернуться в Telegram</button>
+    <footer>ELITE_USS · PREMIUM CONNECTIVITY</footer>
+  </main>
+  <script>
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      const firstName = tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.first_name;
+      if (firstName) document.getElementById("greeting").textContent = "Привет, " + firstName + "! Твой цифровой магазин eSIM. Скоро здесь появятся тарифы и управление заказами.";
+      tg.MainButton.hide();
+    }
+    document.getElementById("close").addEventListener("click", () => {
+      if (tg) tg.close();
+      else window.history.back();
+    });
+  </script>
+</body>
+</html>
