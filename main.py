@@ -32,7 +32,7 @@ ADMIN_IDS = {
 SUPPORT_USERNAME = os.getenv("SUPPORT_USERNAME", "").strip().lstrip("@")
 DB_PATH = os.getenv("DB_PATH", "elite_uss.db").strip()
 WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
-WEBAPP_VERSION = "20261211-8"
+WEBAPP_VERSION = "20261211-9"
 ALLOW_DEMO_PAYMENTS = os.getenv("ALLOW_DEMO_PAYMENTS", "false").lower() == "true"
 
 # Beta checkout test: this charges real Telegram Stars, but does not deliver an account.
@@ -47,7 +47,14 @@ BETA_COUNTRIES = {
     "netherlands": "Нидерланды", "france": "Франция", "pakistan": "Пакистан",
     "vietnam": "Вьетнам", "australia": "Австралия",
 }
-BETA_STARS_PRICE = 123
+BETA_STARS_PRICES = {
+    "usa": 43, "colombia": 38, "canada": 40, "indonesia": 38,
+    "turkey": 125, "uk": 80, "brazil": 80, "bangladesh": 34,
+    "kazakhstan": 199, "poland": 199, "spain": 180, "philippines": 59,
+    "india": 39, "germany": 179, "italy": 125, "thailand": 93,
+    "argentina": 99, "mexico": 110, "netherlands": 140, "france": 167,
+    "pakistan": 750, "vietnam": 290, "australia": 420,
+}
 
 # Demo products are intentionally non-purchasable by default.
 PRODUCTS = {
@@ -273,7 +280,7 @@ async def create_beta_invoice(request, bot: Bot):
             payload=payload,
             provider_token="",
             currency="XTR",
-            prices=[LabeledPrice(label="Бета-тест оплаты", amount=BETA_STARS_PRICE)],
+            prices=[LabeledPrice(label="Бета-тест оплаты", amount=BETA_STARS_PRICES[country_key])],
         )
     except Exception:
         with db() as con:
@@ -292,7 +299,7 @@ async def pre_checkout(query: PreCheckoutQuery):
             and parts[2].isdigit()
             and int(parts[2]) == query.from_user.id
             and query.currency == "XTR"
-            and query.total_amount == BETA_STARS_PRICE
+            and query.total_amount == BETA_STARS_PRICES.get(parts[1], -1)
         )
         if valid:
             with db() as con:
@@ -334,7 +341,7 @@ async def successful_payment(message: Message):
         if (
             len(parts) != 4 or parts[1] not in BETA_COUNTRIES
             or not parts[2].isdigit() or int(parts[2]) != message.from_user.id
-            or payment.currency != "XTR" or payment.total_amount != BETA_STARS_PRICE
+            or payment.currency != "XTR" or payment.total_amount != BETA_STARS_PRICES.get(parts[1], -1)
         ):
             await message.answer("Платёж получен, но тестовый заказ не удалось проверить. Напиши в поддержку.")
             log.error("Invalid beta payment payload from user_id=%s", message.from_user.id)
@@ -649,7 +656,7 @@ async def terms(message: Message):
     await message.answer(
         "📄 <b>Условия бета-теста ELITE_USS</b>\n\n"
         "1. Бета-позиция нужна только для проверки работы оплаты Telegram Stars.\n"
-        "2. При подтверждении счёта Telegram спишет реальные 123 ⭐.\n"
+        "2. При подтверждении счёта Telegram спишет цену выбранной страны в ⭐.\n"
         "3. Аккаунт Telegram по этому тестовому заказу не предоставляется.\n"
         "4. После успешного платежа бот сохранит тестовый заказ и его номер.\n"
         "5. По вопросам платежа используй /paysupport или кнопку «Поддержка» в меню бота.\n"
@@ -855,7 +862,6 @@ async def main():
     dp.message.register(successful_payment, F.successful_payment)
     dp.message.register(support_incoming, F.text)
     dp.pre_checkout_query.register(pre_checkout)
-    dp.callback_query.register(show_catalog, F.data == "catalog")
     dp.callback_query.register(orders, F.data == "orders")
     dp.callback_query.register(support, F.data == "support")
     dp.callback_query.register(home, F.data == "home")
