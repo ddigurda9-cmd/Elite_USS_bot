@@ -646,6 +646,31 @@ async def my_id(message: Message):
     await message.answer(f"Твой Telegram ID: <code>{message.from_user.id}</code>", parse_mode="HTML")
 
 
+async def terms(message: Message):
+    await message.answer(
+        "📄 <b>Условия бета-теста ELITE_USS</b>\n\n"
+        "1. Бета-позиция нужна только для проверки работы оплаты Telegram Stars.\n"
+        "2. При подтверждении счёта Telegram спишет реальные 123 ⭐.\n"
+        "3. Аккаунт Telegram по этому тестовому заказу не предоставляется.\n"
+        "4. После успешного платежа бот сохранит тестовый заказ и его номер.\n"
+        "5. По вопросам платежа используй /paysupport или кнопку «Поддержка» в меню бота.\n"
+        "6. Возврат тестового платежа можно запросить через поддержку; при необходимости администратор проверит заказ и выполнит возврат через Telegram.\n\n"
+        "Поддержка Telegram не обрабатывает споры по покупкам в этом боте.",
+        parse_mode="HTML",
+    )
+
+
+async def pay_support(message: Message):
+    await message.answer(
+        "💬 <b>Поддержка по оплате ELITE_USS</b>\n\n"
+        "Напиши нам через кнопку «Поддержка» в меню бота и укажи номер заказа, если он уже появился. "
+        "Если заказ ещё не создан, приложи дату и примерное время платежа. "
+        "Не отправляй коды входа или пароли.",
+        parse_mode="HTML",
+        reply_markup=main_menu(),
+    )
+
+
 async def admin(message: Message):
     if not is_admin(message.from_user.id):
         return
@@ -818,6 +843,8 @@ async def main():
     dp = Dispatcher()
     dp.message.register(start, CommandStart())
     dp.message.register(my_id, Command("myid"))
+    dp.message.register(terms, Command("terms"))
+    dp.message.register(pay_support, Command("paysupport"))
     dp.message.register(admin, Command("admin"))
     dp.message.register(pending_orders, Command("orders_pending"))
     dp.message.register(deliver, Command("deliver"))
