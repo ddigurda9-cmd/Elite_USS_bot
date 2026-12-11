@@ -4,6 +4,7 @@ import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command, CommandStart
@@ -25,6 +26,7 @@ ADMIN_IDS = {
 SUPPORT_USERNAME = os.getenv("SUPPORT_USERNAME", "").strip().lstrip("@")
 DB_PATH = os.getenv("DB_PATH", "elite_uss.db").strip()
 WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
+WEBAPP_VERSION = "20261211-2"
 ALLOW_DEMO_PAYMENTS = os.getenv("ALLOW_DEMO_PAYMENTS", "false").lower() == "true"
 
 # Demo products are intentionally non-purchasable by default.
@@ -87,12 +89,22 @@ def is_admin(user_id: int) -> bool:
     return user_id in ADMIN_IDS
 
 
+def versioned_webapp_url():
+    if not WEBAPP_URL.startswith("https://"):
+        return ""
+    parts = urlsplit(WEBAPP_URL)
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    query["v"] = WEBAPP_VERSION
+    return urlunsplit((parts.scheme, parts.netloc, parts.path or "/", urlencode(query), parts.fragment))
+
+
 def main_menu():
     rows = []
-    if WEBAPP_URL.startswith("https://"):
+    app_url = versioned_webapp_url()
+    if app_url:
         rows.append([InlineKeyboardButton(
             text="✨ Открыть ELITE_USS",
-            web_app=WebAppInfo(url=WEBAPP_URL),
+            web_app=WebAppInfo(url=app_url),
         )])
     rows.extend([
         [InlineKeyboardButton(text="🌍 Каталог eSIM", callback_data="catalog")],
@@ -402,7 +414,11 @@ async def refund(message: Message, bot: Bot):
 
 
 async def miniapp_page(request):
-    return web.FileResponse("index.html")
+    response = web.FileResponse("index.html")
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    return response
 
 
 async def health(request):
