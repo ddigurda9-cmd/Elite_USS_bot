@@ -32,7 +32,7 @@ ADMIN_IDS = {
 SUPPORT_USERNAME = os.getenv("SUPPORT_USERNAME", "").strip().lstrip("@")
 DB_PATH = os.getenv("DB_PATH", "elite_uss.db").strip()
 WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
-WEBAPP_VERSION = "20261211-9"
+WEBAPP_VERSION = "20261212-1"
 ALLOW_DEMO_PAYMENTS = os.getenv("ALLOW_DEMO_PAYMENTS", "false").lower() == "true"
 
 # Beta checkout test: this charges real Telegram Stars, but does not deliver an account.
@@ -146,6 +146,19 @@ def init_db():
                 user_id INTEGER PRIMARY KEY,
                 ticket_id INTEGER NOT NULL,
                 active INTEGER NOT NULL DEFAULT 1
+            )
+        """)
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS reviews (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                order_id INTEGER NOT NULL UNIQUE,
+                user_id INTEGER NOT NULL,
+                display_name TEXT NOT NULL,
+                rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+                review_text TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at TEXT NOT NULL,
+                moderated_at TEXT
             )
         """)
 
@@ -697,7 +710,9 @@ async def admin(message: Message):
         "/tickets — список заявок поддержки\n"
         "/take ID — взять заявку\n"
         "/reply ID текст — ответить покупателю\n"
-        "/close ID — закрыть заявку"
+        "/close ID — закрыть заявку\n"
+        "/review_approve ID — одобрить отзыв\n"
+        "/review_reject ID — отклонить отзыв"
     )
 
 
@@ -823,6 +838,96 @@ async def refund(message: Message, bot: Bot):
     await message.answer(f"Telegram подтвердил возврат по заказу #{order_id}: {row['stars']} ⭐.")
 
 
+
+async def create_review(request, bot: Bot):
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"error": "Некорректный запрос."}, status=400)
+    auth = validate_webapp_init_data(str(body.get("initData", "")))
+    if not auth:
+        return web.json_response({"error": "Открой Mini App через Telegram заново."}, status=401)
+    try:
+        order_id = int(body.get("orderId", 0))
+        rating = int(body.get("rating", 0))
+    except (TypeError, ValueError):
+        return web.json_response({"error": "Проверь номер заказа и оценку."}, status=400)
+    review_text = str(body.get("text", "")).strip()
+    if order_id <= 0 or rating < 1 or rating > 5 or len(review_text) < 5 or len(review_text) > 500:
+        return web.json_response({"error": "Укажи номер заказа, оценку от 1 до 5 и отзыв от 5 до 500 символов."}, status=400)
+    with db() as con:
+        order = con.execute(
+            """SELECT id FROM orders
+               WHERE id=? AND user_id=? AND status='completed'
+               AND product_key NOT GLOB 'beta_*'""",
+            (order_id, auth["id"]),
+        ).fetchone()
+        if not order:
+            return web.json_response({"error": "Отзыв можно оставить только по завершённому настоящему заказу."}, status=403)
+        if con.execute("SELECT id FROM reviews WHERE order_id=?", (order_id,)).fetchone():
+            return web.json_response({"error": "По этому заказу отзыв уже отправлен."}, status=409)
+        display_name = str(auth.get("first_name") or auth.get("username") or "Покупатель")[:80]
+        cur = con.execute(
+            """INSERT INTO reviews
+               (order_id, user_id, display_name, rating, review_text, status, created_at)
+               VALUES (?, ?, ?, ?, ?, 'pending', ?)""",
+            (order_id, auth["id"], display_name, rating, review_text, datetime.now(timezone.utc).isoformat()),
+        )
+        review_id = cur.lastrowid
+    for admin_id in ADMIN_IDS:
+        try:
+            await bot.send_message(
+                admin_id,
+                f"📝 Новый отзыв #{review_id}\nЗаказ: #{order_id}\nПокупатель: {html.escape(display_name)} "
+                f"(ID {auth['id']})\nОценка: {'⭐' * rating}\n\n{html.escape(review_text)}"
+                f"\n\nОдобрить: /review_approve {review_id}\nОтклонить: /review_reject {review_id}",
+                parse_mode="HTML",
+            )
+        except Exception:
+            log.exception("Could not notify admin %s about review %s", admin_id, review_id)
+    return web.json_response({"ok": True, "message": "Отзыв отправлен на проверку. Спасибо!"})
+
+
+async def list_reviews(request):
+    with db() as con:
+        rows = con.execute(
+            """SELECT display_name, rating, review_text, created_at
+               FROM reviews WHERE status='approved' ORDER BY id DESC LIMIT 50"""
+        ).fetchall()
+    return web.json_response({"reviews": [
+        {"name": row["display_name"], "rating": row["rating"],
+         "text": row["review_text"], "createdAt": row["created_at"]}
+        for row in rows
+    ]})
+
+
+async def moderate_review(message: Message, approved: bool, bot: Bot):
+    if not is_admin(message.from_user.id):
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        await message.answer("Формат: /review_approve ID" if approved else "Формат: /review_reject ID")
+        return
+    review_id = int(parts[1])
+    with db() as con:
+        row = con.execute("SELECT user_id, status FROM reviews WHERE id=?", (review_id,)).fetchone()
+        if not row:
+            await message.answer("Отзыв не найден.")
+            return
+        if row["status"] != "pending":
+            await message.answer(f"Отзыв уже обработан: {row['status']}.")
+            return
+        con.execute(
+            "UPDATE reviews SET status=?, moderated_at=? WHERE id=? AND status='pending'",
+            ("approved" if approved else "rejected", datetime.now(timezone.utc).isoformat(), review_id),
+        )
+    await message.answer(f"Отзыв #{review_id} " + ("опубликован." if approved else "отклонён."))
+    try:
+        await bot.send_message(row["user_id"], "🎉 Твой отзыв опубликован." if approved else "Спасибо! Твой отзыв не прошёл модерацию.")
+    except Exception:
+        log.exception("Could not notify reviewer about review %s", review_id)
+
+
 async def miniapp_page(request):
     response = web.FileResponse("index.html")
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
@@ -840,6 +945,10 @@ async def run_web_server(bot: Bot):
     async def invoice_endpoint(request):
         return await create_beta_invoice(request, bot)
     app.router.add_post("/api/invoice", invoice_endpoint)
+    async def review_endpoint(request):
+        return await create_review(request, bot)
+    app.router.add_post("/api/reviews", review_endpoint)
+    app.router.add_get("/api/reviews", list_reviews)
     app.router.add_get("/", miniapp_page)
     app.router.add_get("/health", health)
     runner = web.AppRunner(app)
@@ -871,6 +980,8 @@ async def main():
     dp.message.register(support_take, Command("take"))
     dp.message.register(support_reply, Command("reply"))
     dp.message.register(support_close, Command("close"))
+    dp.message.register(lambda message, bot: moderate_review(message, True, bot), Command("review_approve"))
+    dp.message.register(lambda message, bot: moderate_review(message, False, bot), Command("review_reject"))
     dp.message.register(successful_payment, F.successful_payment)
     dp.message.register(support_incoming, F.text)
     dp.pre_checkout_query.register(pre_checkout)
