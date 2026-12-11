@@ -534,7 +534,7 @@ async def deliver(message: Message, bot: Bot):
     try:
         await bot.send_message(
             row["user_id"],
-            f"🎉 Заказ #{order_id} обработан.\nДанные активации eSIM:\n{details}",
+            f"🎉 Заказ #{order_id} обработан.\nДанные заказа:\n{details}",
         )
     except Exception:
         with db() as con:
