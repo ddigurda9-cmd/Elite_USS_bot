@@ -48,7 +48,7 @@ BETA_COUNTRIES = {
     "vietnam": "Вьетнам", "australia": "Австралия",
 }
 BETA_STARS_PRICES = {
-    "usa": 1, "colombia": 38, "canada": 40, "indonesia": 38,
+    "usa": 43, "colombia": 38, "canada": 40, "indonesia": 38,
     "turkey": 125, "uk": 80, "brazil": 80, "bangladesh": 34,
     "kazakhstan": 199, "poland": 199, "spain": 180, "philippines": 59,
     "india": 39, "germany": 179, "italy": 125, "thailand": 93,
