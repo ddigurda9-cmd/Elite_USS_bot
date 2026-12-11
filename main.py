@@ -27,19 +27,19 @@ ADMIN_IDS = {
 SUPPORT_USERNAME = os.getenv("SUPPORT_USERNAME", "").strip().lstrip("@")
 DB_PATH = os.getenv("DB_PATH", "elite_uss.db").strip()
 WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
-WEBAPP_VERSION = "20261211-3"
+WEBAPP_VERSION = "20261211-4"
 ALLOW_DEMO_PAYMENTS = os.getenv("ALLOW_DEMO_PAYMENTS", "false").lower() == "true"
 
 # Demo products are intentionally non-purchasable by default.
 PRODUCTS = {
     "eu_demo": {
-        "title": "Europe eSIM (DEMO)",
+        "title": "Telegram account (DEMO)",
         "stars": 1,
-        "description": "Демонстрационная позиция. Реальная eSIM пока не подключена.",
+        "description": "Демонстрационная позиция. Покупка и передача аккаунта не активированы.",
         "demo": True,
     },
     "global_demo": {
-        "title": "Global eSIM (DEMO)",
+        "title": "Telegram account (DEMO, Global)",
         "stars": 1,
         "description": "Демонстрационная позиция. Реальная eSIM пока не подключена.",
         "demo": True,
@@ -137,7 +137,7 @@ def main_menu():
             web_app=WebAppInfo(url=app_url),
         )])
     rows.extend([
-        [InlineKeyboardButton(text="🌍 Каталог eSIM", callback_data="catalog")],
+        [InlineKeyboardButton(text="🌍 Каталог аккаунтов", callback_data="catalog")],
         [InlineKeyboardButton(text="📦 Мои заказы", callback_data="orders")],
         [InlineKeyboardButton(text="💬 Поддержка", callback_data="support")],
     ])
@@ -158,7 +158,7 @@ def catalog_menu():
 
 async def start(message: Message):
     await message.answer(
-        "✨ <b>ELITE_USS</b>\nМагазин eSIM. Выбери нужный раздел ниже.",
+        "✨ <b>ELITE_USS</b>\nМагазин Telegram-аккаунтов. Выбери нужный раздел ниже.",
         reply_markup=main_menu(),
         parse_mode="HTML",
     )
@@ -166,7 +166,7 @@ async def start(message: Message):
 
 async def show_catalog(callback: CallbackQuery):
     await callback.message.edit_text(
-        "🌍 <b>Каталог eSIM</b>\nПозиции пока демонстрационные; реальные продажи ещё не включены.",
+        "🌍 <b>Каталог аккаунтов</b>\nПозиции пока демонстрационные; покупка и передача аккаунтов пока не включены.",
         reply_markup=catalog_menu(),
         parse_mode="HTML",
     )
