@@ -32,7 +32,7 @@ ADMIN_IDS = {
 SUPPORT_USERNAME = os.getenv("SUPPORT_USERNAME", "").strip().lstrip("@")
 DB_PATH = os.getenv("DB_PATH", "elite_uss.db").strip()
 WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
-WEBAPP_VERSION = "20261211-6"
+WEBAPP_VERSION = "20261211-7"
 ALLOW_DEMO_PAYMENTS = os.getenv("ALLOW_DEMO_PAYMENTS", "false").lower() == "true"
 
 # Beta checkout test: this charges real Telegram Stars, but does not deliver an account.
