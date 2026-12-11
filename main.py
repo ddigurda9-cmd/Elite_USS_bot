@@ -1,4 +1,5 @@
 import asyncio
+import html
 import logging
 import os
 import sqlite3
@@ -358,7 +359,7 @@ async def support_incoming(message: Message, bot: Bot):
         try:
             await bot.send_message(
                 admin_id,
-                f"📩 <b>Заявка #{ticket_id}</b>\nОт: {username}\nID: <code>{message.from_user.id}</code>\n\n{message.text}\n\nКоманды: /take {ticket_id} · /reply {ticket_id} текст · /close {ticket_id}",
+                f"📩 <b>Заявка #{ticket_id}</b>\nОт: {username}\nID: <code>{message.from_user.id}</code>\n\n{html.escape(message.text)}\n\nКоманды: /take {ticket_id} · /reply {ticket_id} текст · /close {ticket_id}",
                 parse_mode="HTML",
             )
         except Exception:
@@ -423,7 +424,7 @@ async def support_reply(message: Message, bot: Bot):
     try:
         await bot.send_message(
             row["user_id"],
-            f"💬 <b>Поддержка ELITE_USS · заявка #{ticket_id}</b>\n\n{reply_text}",
+            f"💬 <b>Поддержка ELITE_USS · заявка #{ticket_id}</b>\n\n{html.escape(reply_text)}",
             parse_mode="HTML",
         )
     except Exception:
@@ -468,6 +469,10 @@ async def home(callback: CallbackQuery):
         parse_mode="HTML",
     )
     await callback.answer()
+
+
+async def my_id(message: Message):
+    await message.answer(f"Твой Telegram ID: <code>{message.from_user.id}</code>", parse_mode="HTML")
 
 
 async def admin(message: Message):
@@ -638,6 +643,7 @@ async def main():
     bot = Bot(BOT_TOKEN)
     dp = Dispatcher()
     dp.message.register(start, CommandStart())
+    dp.message.register(my_id, Command("myid"))
     dp.message.register(admin, Command("admin"))
     dp.message.register(pending_orders, Command("orders_pending"))
     dp.message.register(deliver, Command("deliver"))
