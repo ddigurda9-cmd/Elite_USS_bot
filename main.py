@@ -32,7 +32,7 @@ ADMIN_IDS = {
 SUPPORT_USERNAME = os.getenv("SUPPORT_USERNAME", "").strip().lstrip("@")
 DB_PATH = os.getenv("DB_PATH", "elite_uss.db").strip()
 WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
-WEBAPP_VERSION = "20261211-5"
+WEBAPP_VERSION = "20261211-6"
 ALLOW_DEMO_PAYMENTS = os.getenv("ALLOW_DEMO_PAYMENTS", "false").lower() == "true"
 
 # Beta checkout test: this charges real Telegram Stars, but does not deliver an account.
@@ -60,7 +60,7 @@ PRODUCTS = {
     "global_demo": {
         "title": "Telegram account (DEMO, Global)",
         "stars": 1,
-        "description": "Демонстрационная позиция. Реальная eSIM пока не подключена.",
+        "description": "Демонстрационная позиция. Реальные аккаунты пока не подключены.",
         "demo": True,
     },
 }
@@ -209,7 +209,7 @@ async def buy(callback: CallbackQuery, bot: Bot):
         return
     if item.get("demo") and not ALLOW_DEMO_PAYMENTS:
         await callback.answer(
-            "Это демонстрационный товар. Оплата отключена до подключения реального поставщика eSIM.",
+            "Демонстрационная позиция: покупка аккаунта пока недоступна. Используй бета-раздел Mini App только для проверки оплаты.",
             show_alert=True,
         )
         return
@@ -320,7 +320,7 @@ async def pre_checkout(query: PreCheckoutQuery):
         and parts[1] in PRODUCTS
         and parts[2].isdigit()
         and int(parts[2]) == query.from_user.id
-        and (ALLOW_DEMO_PAYMENTS or not PRODUCTS[parts[1]].get("demo"))
+        and not PRODUCTS[parts[1]].get("demo")
     )
     await query.answer(
         ok=valid,
