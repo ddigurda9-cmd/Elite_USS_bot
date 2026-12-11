@@ -3,6 +3,11 @@ import html
 import logging
 import os
 import sqlite3
+import hashlib
+import hmac
+import json
+import uuid
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
@@ -29,6 +34,20 @@ DB_PATH = os.getenv("DB_PATH", "elite_uss.db").strip()
 WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
 WEBAPP_VERSION = "20261211-4"
 ALLOW_DEMO_PAYMENTS = os.getenv("ALLOW_DEMO_PAYMENTS", "false").lower() == "true"
+
+# Beta checkout test: this charges real Telegram Stars, but does not deliver an account.
+BETA_COUNTRIES = {
+    "usa": "США", "colombia": "Колумбия", "canada": "Канада",
+    "indonesia": "Индонезия", "turkey": "Турция",
+    "uk": "Соединённое Королевство", "brazil": "Бразилия",
+    "bangladesh": "Бангладеш", "kazakhstan": "Казахстан",
+    "poland": "Польша", "spain": "Испания", "philippines": "Филиппины",
+    "india": "Индия", "germany": "Германия", "italy": "Италия",
+    "thailand": "Таиланд", "argentina": "Аргентина", "mexico": "Мексика",
+    "netherlands": "Нидерланды", "france": "Франция", "pakistan": "Пакистан",
+    "vietnam": "Вьетнам", "australia": "Австралия",
+}
+BETA_STARS_PRICE = 123
 
 # Demo products are intentionally non-purchasable by default.
 PRODUCTS = {
@@ -85,6 +104,15 @@ def init_db():
             if name not in columns:
                 con.execute(f"ALTER TABLE orders ADD COLUMN {name} {sql_type}")
 
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS beta_invoices (
+                payload TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                country_key TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                created_at TEXT NOT NULL
+            )
+        """)
         con.execute("""
             CREATE TABLE IF NOT EXISTS support_tickets (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -197,7 +225,94 @@ async def buy(callback: CallbackQuery, bot: Bot):
     await callback.answer()
 
 
+def validate_webapp_init_data(init_data: str):
+    if not init_data:
+        return None
+    values = dict(parse_qsl(init_data, keep_blank_values=True))
+    received_hash = values.pop("hash", "")
+    if not received_hash:
+        return None
+    check_string = "\\n".join(f"{key}={value}" for key, value in sorted(values.items()))
+    secret_key = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
+    calculated_hash = hmac.new(secret_key, check_string.encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(calculated_hash, received_hash):
+        return None
+    try:
+        auth_date = int(values.get("auth_date", "0"))
+        user = json.loads(values.get("user", "{}"))
+        user_id = int(user["id"])
+    except (ValueError, TypeError, KeyError, json.JSONDecodeError):
+        return None
+    if auth_date > int(time.time()) + 60 or int(time.time()) - auth_date > 86400:
+        return None
+    return {"id": user_id, "username": user.get("username", "")}
+
+
+async def create_beta_invoice(request, bot: Bot):
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"error": "Некорректный запрос."}, status=400)
+    auth = validate_webapp_init_data(str(body.get("initData", "")))
+    if not auth:
+        return web.json_response({"error": "Не удалось подтвердить Telegram-пользователя. Открой Mini App через бота заново."}, status=401)
+    country_key = str(body.get("country", ""))
+    country_name = BETA_COUNTRIES.get(country_key)
+    if not country_name:
+        return web.json_response({"error": "Страна не найдена."}, status=400)
+    payload = f"beta:{country_key}:{auth['id']}:{uuid.uuid4().hex}"
+    created_at = datetime.now(timezone.utc).isoformat()
+    with db() as con:
+        con.execute(
+            "INSERT INTO beta_invoices(payload, user_id, country_key, status, created_at) VALUES (?, ?, ?, 'pending', ?)",
+            (payload, auth["id"], country_key, created_at),
+        )
+    try:
+        invoice_url = await bot.create_invoice_link(
+            title=f"ELITE_USS beta · {country_name}",
+            description=f"Бета-тест оплаты для направления {country_name}. Это тестовый заказ, аккаунт не выдаётся.",
+            payload=payload,
+            provider_token="",
+            currency="XTR",
+            prices=[LabeledPrice(label="Бета-тест оплаты", amount=BETA_STARS_PRICE)],
+        )
+    except Exception:
+        with db() as con:
+            con.execute("UPDATE beta_invoices SET status='failed' WHERE payload=?", (payload,))
+        log.exception("Could not create beta Stars invoice")
+        return web.json_response({"error": "Telegram не смог создать счёт. Попробуй позже."}, status=502)
+    return web.json_response({"invoice_url": invoice_url})
+
+
 async def pre_checkout(query: PreCheckoutQuery):
+    if query.invoice_payload.startswith("beta:"):
+        parts = query.invoice_payload.split(":")
+        valid = (
+            len(parts) == 4
+            and parts[1] in BETA_COUNTRIES
+            and parts[2].isdigit()
+            and int(parts[2]) == query.from_user.id
+            and query.currency == "XTR"
+            and query.total_amount == BETA_STARS_PRICE
+        )
+        if valid:
+            with db() as con:
+                row = con.execute(
+                    "SELECT status, user_id, created_at FROM beta_invoices WHERE payload=?",
+                    (query.invoice_payload,),
+                ).fetchone()
+            valid = bool(row and row["status"] == "pending" and row["user_id"] == query.from_user.id)
+            if valid:
+                try:
+                    created = datetime.fromisoformat(row["created_at"])
+                    valid = (datetime.now(timezone.utc) - created).total_seconds() <= 86400
+                except ValueError:
+                    valid = False
+        await query.answer(
+            ok=valid,
+            error_message=None if valid else "Этот тестовый счёт недействителен или устарел.",
+        )
+        return
     parts = query.invoice_payload.split(":")
     valid = (
         len(parts) == 3
@@ -216,6 +331,62 @@ async def pre_checkout(query: PreCheckoutQuery):
 async def successful_payment(message: Message):
     payment = message.successful_payment
     parts = payment.invoice_payload.split(":")
+    if parts and parts[0] == "beta":
+        if (
+            len(parts) != 4 or parts[1] not in BETA_COUNTRIES
+            or not parts[2].isdigit() or int(parts[2]) != message.from_user.id
+            or payment.currency != "XTR" or payment.total_amount != BETA_STARS_PRICE
+        ):
+            await message.answer("Платёж получен, но тестовый заказ не удалось проверить. Напиши в поддержку.")
+            log.error("Invalid beta payment payload from user_id=%s", message.from_user.id)
+            return
+        country_name = BETA_COUNTRIES[parts[1]]
+        with db() as con:
+            invoice = con.execute(
+                "SELECT status, user_id FROM beta_invoices WHERE payload=?",
+                (payment.invoice_payload,),
+            ).fetchone()
+            existing = con.execute(
+                "SELECT id FROM orders WHERE telegram_payment_charge_id=?",
+                (payment.telegram_payment_charge_id,),
+            ).fetchone()
+            if not invoice or invoice["user_id"] != message.from_user.id:
+                await message.answer("Платёж получен, но запись тестового счёта не найдена. Напиши в поддержку.")
+                log.error("Beta invoice record missing for user_id=%s", message.from_user.id)
+                return
+            if existing:
+                order_id = existing["id"]
+            else:
+                cur = con.execute(
+                    """INSERT INTO orders
+                    (user_id, username, product_key, product_title, stars, status,
+                     telegram_payment_charge_id, provider_payment_charge_id, created_at)
+                    VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)""",
+                    (
+                        message.from_user.id, message.from_user.username or "",
+                        f"beta_{parts[1]}", f"Бета-тест оплаты — {country_name}",
+                        payment.total_amount, payment.telegram_payment_charge_id,
+                        payment.provider_payment_charge_id, datetime.now(timezone.utc).isoformat(),
+                    ),
+                )
+                order_id = cur.lastrowid
+            con.execute("UPDATE beta_invoices SET status='paid' WHERE payload=?", (payment.invoice_payload,))
+        await message.answer(
+            f"✅ <b>Бета-оплата получена!</b>\nЗаказ: <b>#{order_id}</b>\nСтрана: {html.escape(country_name)}\nСписано: <b>{payment.total_amount} ⭐</b>\n\nЭто тестовый платёж. Аккаунт не выдаётся; заказ можно проверить или вернуть через поддержку.",
+            parse_mode="HTML",
+            reply_markup=main_menu(),
+        )
+        for admin_id in ADMIN_IDS:
+            try:
+                await message.bot.send_message(
+                    admin_id,
+                    f"🧪 Бета-платёж · заказ #{order_id}\nПокупатель: {message.from_user.id}"
+                    f"\nСтрана: {country_name}\nОплата: {payment.total_amount} ⭐"
+                    f"\nВозврат: /refund {order_id}",
+                )
+            except Exception:
+                log.exception("Could not notify admin %s about beta payment", admin_id)
+        return
     if (
         len(parts) != 3 or parts[0] != "esim"
         or not parts[2].isdigit()
@@ -621,8 +792,11 @@ async def health(request):
     return web.json_response({"status": "ok", "app": "ELITE_USS"})
 
 
-async def run_web_server():
+async def run_web_server(bot: Bot):
     app = web.Application()
+    async def invoice_endpoint(request):
+        return await create_beta_invoice(request, bot)
+    app.router.add_post("/api/invoice", invoice_endpoint)
     app.router.add_get("/", miniapp_page)
     app.router.add_get("/health", health)
     runner = web.AppRunner(app)
@@ -660,7 +834,7 @@ async def main():
     dp.callback_query.register(support, F.data == "support")
     dp.callback_query.register(home, F.data == "home")
     dp.callback_query.register(buy, F.data.startswith("buy:"))
-    await asyncio.gather(dp.start_polling(bot), run_web_server())
+    await asyncio.gather(dp.start_polling(bot), run_web_server(bot))
 
 
 if __name__ == "__main__":
