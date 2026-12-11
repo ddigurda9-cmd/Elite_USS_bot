@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#090909">
-<title>ELITE_USS — Номера</title><script src="https://telegram.org/js/telegram-web-app.js"></script>
+<title>ELITE_USS — Аккаунты</title><script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
 :root{color-scheme:dark;--gold:#d8b568;--muted:#918b80;--line:#292720}*{box-sizing:border-box}
 body{margin:0;background:radial-gradient(ellipse at 50% -15%,#292114 0,#11100e 34%,#090909 72%);color:#f7f3ea;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100vh}
@@ -24,13 +24,13 @@ header{display:flex;align-items:center;justify-content:space-between;padding:51p
 <button class="snow-toggle" id="snowToggle" type="button" aria-pressed="true" aria-label="Выключить снег"><span class="snow-icon">❄</span><span id="snowToggleText">Снег: вкл</span></button>
 <div id="snowLayer" aria-hidden="true"></div>
 <main>
-<header><div class="brand">ELITE_USS</div><div class="tag">PREMIUM NUMBERS</div></header>
-<section class="hero"><div class="eyebrow">ELITE CONNECTIVITY</div><h1>Твой номер.<br>Твои правила.</h1><p class="sub" id="greeting">Выбери страну и посмотри направление для подключения. Каталог готов — доступность номеров появится после подключения поставщика.</p><div class="stats"><div class="stat"><b>23</b> страны</div><div class="stat"><b>24/7</b> онлайн-сервис</div></div></section>
-<div class="section-head"><div class="section-title">ВЫБЕРИ СТРАНУ</div><div class="count" id="count">23 направления</div></div>
+<header><div class="brand">ELITE_USS</div><div class="tag">PREMIUM ACCOUNTS</div></header>
+<section class="hero"><div class="eyebrow">TELEGRAM ACCOUNTS</div><h1>Твой аккаунт.<br>Твои правила.</h1><p class="sub" id="greeting">Выбери страну аккаунта. Каталог показывает направления; реальные предложения появятся только после проверки законного источника.</p><div class="stats"><div class="stat"><b>23</b> страны</div><div class="stat"><b>24/7</b> онлайн-сервис</div></div></section>
+<div class="section-head"><div class="section-title">ВЫБЕРИ СТРАНУ АККАУНТА</div><div class="count" id="count">23 направления</div></div>
 <div class="search-wrap"><span class="search-icon">⌕</span><input id="search" type="search" placeholder="Поиск страны..." autocomplete="off"></div>
 <section class="grid" id="countries" aria-label="Страны"></section><div class="empty" id="empty">Ничего не найдено. Попробуй другое название.</div>
-<section class="selected-panel" id="selected" aria-live="polite"><div class="selected-top"><div class="selected-flag" id="selectedFlag"></div><div><div class="selected-label">ВЫБРАННОЕ НАПРАВЛЕНИЕ</div><div class="selected-name" id="selectedName"></div></div></div><p class="availability">Номера для этой страны пока не подключены. Оформление станет доступно, когда появятся подтверждённые предложения и цены.</p></section>
-<div class="note">Показываем только подтверждённые предложения. Наличие, стоимость и условия подключения появятся после интеграции поставщика.</div><footer>ELITE_USS · PRIVATE DIGITAL SERVICE</footer>
+<section class="selected-panel" id="selected" aria-live="polite"><div class="selected-top"><div class="selected-flag" id="selectedFlag"></div><div><div class="selected-label">ВЫБРАННОЕ СТРАНА АККАУНТА</div><div class="selected-name" id="selectedName"></div></div></div><p class="availability">Предложения аккаунтов для этой страны пока не подключены. Покупка не активна до проверки источника и условий передачи.</p></section>
+<div class="note">Показываем только проверенную информацию. Не используем аккаунты для спама, мошенничества или обхода блокировок.</div><footer>ELITE_USS · TELEGRAM ACCOUNTS</footer>
 </main><script>
 const tg=window.Telegram&&window.Telegram.WebApp;if(tg){tg.ready();tg.expand();tg.MainButton.hide();const n=tg.initDataUnsafe&&tg.initDataUnsafe.user&&tg.initDataUnsafe.user.first_name;if(n)document.getElementById("greeting").textContent="Привет, "+n+"! Выбери страну и посмотри направление для подключения."}
 const snowLayer=document.getElementById("snowLayer"),snowToggle=document.getElementById("snowToggle"),snowToggleText=document.getElementById("snowToggleText");let snowEnabled=true;
