@@ -232,7 +232,7 @@ def validate_webapp_init_data(init_data: str):
     received_hash = values.pop("hash", "")
     if not received_hash:
         return None
-    check_string = "\\n".join(f"{key}={value}" for key, value in sorted(values.items()))
+    check_string = "\n".join(f"{key}={value}" for key, value in sorted(values.items()))
     secret_key = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
     calculated_hash = hmac.new(secret_key, check_string.encode(), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(calculated_hash, received_hash):
@@ -269,7 +269,7 @@ async def create_beta_invoice(request, bot: Bot):
         )
     try:
         invoice_url = await bot.create_invoice_link(
-            title=f"ELITE_USS beta · {country_name}",
+            title="ELITE_USS · Бета-тест",
             description=f"Бета-тест оплаты для направления {country_name}. Это тестовый заказ, аккаунт не выдаётся.",
             payload=payload,
             provider_token="",
