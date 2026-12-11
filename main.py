@@ -356,13 +356,23 @@ async def successful_payment(message: Message):
                 "SELECT id FROM orders WHERE telegram_payment_charge_id=?",
                 (payment.telegram_payment_charge_id,),
             ).fetchone()
-            if not invoice or invoice["user_id"] != message.from_user.id:
-                await message.answer("Платёж получен, но запись тестового счёта не найдена. Напиши в поддержку.")
-                log.error("Beta invoice record missing for user_id=%s", message.from_user.id)
-                return
             if existing:
+                # Telegram may retry the same successful-payment update; keep it idempotent.
                 order_id = existing["id"]
             else:
+                if not invoice or invoice["user_id"] != message.from_user.id or invoice["status"] != "pending":
+                    await message.answer("Платёж получен, но счёт уже использован или не найден. Напиши в поддержку.")
+                    log.error("Beta invoice unavailable for user_id=%s", message.from_user.id)
+                    return
+                # Claim this invoice exactly once before creating an order.
+                claimed = con.execute(
+                    "UPDATE beta_invoices SET status='paid' WHERE payload=? AND user_id=? AND status='pending'",
+                    (payment.invoice_payload, message.from_user.id),
+                )
+                if claimed.rowcount != 1:
+                    await message.answer("Платёж получен, но счёт уже обрабатывается. Напиши в поддержку.")
+                    log.error("Beta invoice could not be claimed for user_id=%s", message.from_user.id)
+                    return
                 cur = con.execute(
                     """INSERT INTO orders
                     (user_id, username, product_key, product_title, stars, status,
@@ -376,7 +386,6 @@ async def successful_payment(message: Message):
                     ),
                 )
                 order_id = cur.lastrowid
-            con.execute("UPDATE beta_invoices SET status='paid' WHERE payload=?", (payment.invoice_payload,))
         await message.answer(
             f"✅ <b>Бета-оплата получена!</b>\nЗаказ: <b>#{order_id}</b>\nСтрана: {html.escape(country_name)}\nСписано: <b>{payment.total_amount} ⭐</b>\n\nЭто тестовый платёж. Аккаунт не выдаётся; заказ можно проверить или вернуть через поддержку.",
             parse_mode="HTML",
@@ -729,10 +738,13 @@ async def deliver(message: Message, bot: Bot):
         if row["status"] != "pending":
             await message.answer(f"Нельзя выдать заказ со статусом: {row['status']}.")
             return
-        con.execute(
+        claimed = con.execute(
             "UPDATE orders SET status='processing' WHERE id=? AND status='pending'",
             (order_id,),
         )
+        if claimed.rowcount != 1:
+            await message.answer("Этот заказ уже взят в обработку. Обнови список заказов.")
+            return
     try:
         await bot.send_message(
             row["user_id"],
