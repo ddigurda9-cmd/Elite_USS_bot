@@ -84,6 +84,35 @@ def init_db():
             if name not in columns:
                 con.execute(f"ALTER TABLE orders ADD COLUMN {name} {sql_type}")
 
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS support_tickets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                username TEXT,
+                status TEXT NOT NULL DEFAULT 'open',
+                assigned_admin_id INTEGER,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS support_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ticket_id INTEGER NOT NULL,
+                sender_id INTEGER NOT NULL,
+                sender_role TEXT NOT NULL,
+                message_text TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+        """)
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS support_sessions (
+                user_id INTEGER PRIMARY KEY,
+                ticket_id INTEGER NOT NULL,
+                active INTEGER NOT NULL DEFAULT 1
+            )
+        """)
+
 
 def is_admin(user_id: int) -> bool:
     return user_id in ADMIN_IDS
@@ -265,13 +294,171 @@ async def orders(callback: CallbackQuery):
 
 
 async def support(callback: CallbackQuery):
-    text = (
-        f"Поддержка: @{SUPPORT_USERNAME}"
-        if SUPPORT_USERNAME
-        else "Поддержка пока не настроена."
+    if not ADMIN_IDS:
+        await callback.answer("Поддержка временно недоступна. Администратор ещё не настроен.", show_alert=True)
+        return
+    now = datetime.now(timezone.utc).isoformat()
+    with db() as con:
+        row = con.execute(
+            "SELECT id FROM support_tickets WHERE user_id=? AND status IN ('open', 'claimed') ORDER BY id DESC LIMIT 1",
+            (callback.from_user.id,),
+        ).fetchone()
+        if row:
+            ticket_id = row["id"]
+        else:
+            cur = con.execute(
+                """INSERT INTO support_tickets
+                   (user_id, username, status, created_at, updated_at)
+                   VALUES (?, ?, 'open', ?, ?)""",
+                (callback.from_user.id, callback.from_user.username or "", now, now),
+            )
+            ticket_id = cur.lastrowid
+        con.execute(
+            """INSERT INTO support_sessions(user_id, ticket_id, active)
+               VALUES (?, ?, 1)
+               ON CONFLICT(user_id) DO UPDATE SET ticket_id=excluded.ticket_id, active=1""",
+            (callback.from_user.id, ticket_id),
+        )
+    await callback.message.edit_text(
+        f"💬 <b>Поддержка ELITE_USS</b>\n\nТвоя заявка <b>#{ticket_id}</b>. Напиши одним или несколькими сообщениями, что случилось. Мы ответим здесь через бота.\n\nЧтобы завершить обращение, дождись ответа поддержки.",
+        reply_markup=main_menu(),
+        parse_mode="HTML",
     )
-    await callback.message.edit_text(text, reply_markup=main_menu())
     await callback.answer()
+
+
+async def support_incoming(message: Message, bot: Bot):
+    if not message.from_user or not message.text or message.text.startswith("/"):
+        return
+    with db() as con:
+        session = con.execute(
+            "SELECT ticket_id, active FROM support_sessions WHERE user_id=?",
+            (message.from_user.id,),
+        ).fetchone()
+        if not session or not session["active"]:
+            return
+        ticket_id = session["ticket_id"]
+        ticket = con.execute(
+            "SELECT status FROM support_tickets WHERE id=? AND user_id=?",
+            (ticket_id, message.from_user.id),
+        ).fetchone()
+        if not ticket or ticket["status"] == "closed":
+            con.execute("UPDATE support_sessions SET active=0 WHERE user_id=?", (message.from_user.id,))
+            await message.answer("Эта заявка закрыта. Нажми «Поддержка» в меню, чтобы создать новую.")
+            return
+        now = datetime.now(timezone.utc).isoformat()
+        con.execute(
+            """INSERT INTO support_messages(ticket_id, sender_id, sender_role, message_text, created_at)
+               VALUES (?, ?, 'user', ?, ?)""",
+            (ticket_id, message.from_user.id, message.text, now),
+        )
+        con.execute("UPDATE support_tickets SET updated_at=? WHERE id=?", (now, ticket_id))
+    username = f"@{message.from_user.username}" if message.from_user.username else "без username"
+    for admin_id in ADMIN_IDS:
+        try:
+            await bot.send_message(
+                admin_id,
+                f"📩 <b>Заявка #{ticket_id}</b>\nОт: {username}\nID: <code>{message.from_user.id}</code>\n\n{message.text}\n\nКоманды: /take {ticket_id} · /reply {ticket_id} текст · /close {ticket_id}",
+                parse_mode="HTML",
+            )
+        except Exception:
+            log.exception("Could not forward support ticket %s to admin %s", ticket_id, admin_id)
+    await message.answer(f"✅ Сообщение добавлено в заявку #{ticket_id}. Поддержка скоро ответит.")
+
+
+async def support_tickets_list(message: Message):
+    if not is_admin(message.from_user.id):
+        return
+    with db() as con:
+        rows = con.execute(
+            """SELECT id, user_id, status, assigned_admin_id, updated_at
+               FROM support_tickets WHERE status IN ('open', 'claimed')
+               ORDER BY updated_at DESC LIMIT 30"""
+        ).fetchall()
+    if not rows:
+        await message.answer("Открытых заявок нет.")
+        return
+    await message.answer("\n".join(
+        f"#{row['id']} | user {row['user_id']} | {row['status']} | ответственный: {row['assigned_admin_id'] or 'не назначен'}"
+        for row in rows
+    ))
+
+
+async def support_take(message: Message):
+    if not is_admin(message.from_user.id):
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        await message.answer("Формат: /take ID")
+        return
+    ticket_id = int(parts[1])
+    with db() as con:
+        cur = con.execute(
+            """UPDATE support_tickets SET status='claimed', assigned_admin_id=?, updated_at=?
+               WHERE id=? AND status IN ('open', 'claimed')""",
+            (message.from_user.id, datetime.now(timezone.utc).isoformat(), ticket_id),
+        )
+    if cur.rowcount:
+        await message.answer(f"✅ Заявка #{ticket_id} закреплена за тобой.")
+    else:
+        await message.answer("Открытая заявка не найдена или уже закрыта.")
+
+
+async def support_reply(message: Message, bot: Bot):
+    if not is_admin(message.from_user.id):
+        return
+    parts = (message.text or "").split(maxsplit=2)
+    if len(parts) < 3 or not parts[1].isdigit():
+        await message.answer("Формат: /reply ID текст ответа")
+        return
+    ticket_id, reply_text = int(parts[1]), parts[2]
+    with db() as con:
+        row = con.execute(
+            "SELECT user_id, status FROM support_tickets WHERE id=?",
+            (ticket_id,),
+        ).fetchone()
+        if not row or row["status"] == "closed":
+            await message.answer("Открытая заявка не найдена.")
+            return
+    try:
+        await bot.send_message(
+            row["user_id"],
+            f"💬 <b>Поддержка ELITE_USS · заявка #{ticket_id}</b>\n\n{reply_text}",
+            parse_mode="HTML",
+        )
+    except Exception:
+        log.exception("Could not reply to support ticket %s", ticket_id)
+        await message.answer("Не удалось отправить ответ покупателю.")
+        return
+    with db() as con:
+        now = datetime.now(timezone.utc).isoformat()
+        con.execute(
+            """INSERT INTO support_messages(ticket_id, sender_id, sender_role, message_text, created_at)
+               VALUES (?, ?, 'admin', ?, ?)""",
+            (ticket_id, message.from_user.id, reply_text, now),
+        )
+        con.execute("UPDATE support_tickets SET updated_at=? WHERE id=?", (now, ticket_id))
+    await message.answer(f"✅ Ответ по заявке #{ticket_id} отправлен.")
+
+
+async def support_close(message: Message, bot: Bot):
+    if not is_admin(message.from_user.id):
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        await message.answer("Формат: /close ID")
+        return
+    ticket_id = int(parts[1])
+    with db() as con:
+        row = con.execute("SELECT user_id FROM support_tickets WHERE id=? AND status!='closed'", (ticket_id,)).fetchone()
+        if not row:
+            await message.answer("Открытая заявка не найдена.")
+            return
+        con.execute("UPDATE support_tickets SET status='closed', updated_at=? WHERE id=?",
+                    (datetime.now(timezone.utc).isoformat(), ticket_id))
+        con.execute("UPDATE support_sessions SET active=0 WHERE user_id=?", (row["user_id"],))
+    await bot.send_message(row["user_id"], f"🔒 Заявка #{ticket_id} закрыта. Если понадобится помощь снова, нажми «Поддержка» в меню.")
+    await message.answer(f"Заявка #{ticket_id} закрыта.")
 
 
 async def home(callback: CallbackQuery):
@@ -290,7 +477,11 @@ async def admin(message: Message):
         "Админ-команды:\n"
         "/orders_pending — ожидающие заказы\n"
         "/deliver ID текст — выдать заказ\n"
-        "/refund ID — вернуть Telegram Stars за заказ"
+        "/refund ID — вернуть Telegram Stars за заказ\n"
+        "/tickets — список заявок поддержки\n"
+        "/take ID — взять заявку\n"
+        "/reply ID текст — ответить покупателю\n"
+        "/close ID — закрыть заявку"
     )
 
 
@@ -451,7 +642,12 @@ async def main():
     dp.message.register(pending_orders, Command("orders_pending"))
     dp.message.register(deliver, Command("deliver"))
     dp.message.register(refund, Command("refund"))
+    dp.message.register(support_tickets_list, Command("tickets"))
+    dp.message.register(support_take, Command("take"))
+    dp.message.register(support_reply, Command("reply"))
+    dp.message.register(support_close, Command("close"))
     dp.message.register(successful_payment, F.successful_payment)
+    dp.message.register(support_incoming, F.text)
     dp.pre_checkout_query.register(pre_checkout)
     dp.callback_query.register(show_catalog, F.data == "catalog")
     dp.callback_query.register(orders, F.data == "orders")
