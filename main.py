@@ -928,6 +928,14 @@ async def moderate_review(message: Message, approved: bool, bot: Bot):
         log.exception("Could not notify reviewer about review %s", review_id)
 
 
+async def approve_review(message: Message, bot: Bot):
+    await moderate_review(message, True, bot)
+
+
+async def reject_review(message: Message, bot: Bot):
+    await moderate_review(message, False, bot)
+
+
 async def miniapp_page(request):
     response = web.FileResponse("index.html")
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
@@ -980,8 +988,8 @@ async def main():
     dp.message.register(support_take, Command("take"))
     dp.message.register(support_reply, Command("reply"))
     dp.message.register(support_close, Command("close"))
-    dp.message.register(lambda message, bot: moderate_review(message, True, bot), Command("review_approve"))
-    dp.message.register(lambda message, bot: moderate_review(message, False, bot), Command("review_reject"))
+    dp.message.register(approve_review, Command("review_approve"))
+    dp.message.register(reject_review, Command("review_reject"))
     dp.message.register(successful_payment, F.successful_payment)
     dp.message.register(support_incoming, F.text)
     dp.pre_checkout_query.register(pre_checkout)
