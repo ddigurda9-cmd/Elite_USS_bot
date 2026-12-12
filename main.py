@@ -35,7 +35,7 @@ WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
 WEBAPP_VERSION = "20261212-1"
 ALLOW_DEMO_PAYMENTS = os.getenv("ALLOW_DEMO_PAYMENTS", "false").lower() == "true"
 
-# Beta checkout test: this charges real Telegram Stars, but does not deliver an account.
+# Manual order checkout: Telegram Stars payment is confirmed; fulfillment is handled by the administrator.
 BETA_COUNTRIES = {
     "usa": "США", "colombia": "Колумбия", "canada": "Канада",
     "indonesia": "Индонезия", "turkey": "Турция",
@@ -288,12 +288,12 @@ async def create_beta_invoice(request, bot: Bot):
         )
     try:
         invoice_url = await bot.create_invoice_link(
-            title="ELITE_USS · Бета-тест",
-            description=f"Бета-тест оплаты для направления {country_name}. Это тестовый заказ, аккаунт не выдаётся.",
+            title="ELITE_USS · Заказ аккаунта",
+            description=f"Заказ аккаунта для направления {country_name}. Обработка заказа — до 45 минут.",
             payload=payload,
             provider_token="",
             currency="XTR",
-            prices=[LabeledPrice(label="Бета-тест оплаты", amount=BETA_STARS_PRICES[country_key])],
+            prices=[LabeledPrice(label=f"Аккаунт · {country_name}", amount=BETA_STARS_PRICES[country_key])],
         )
     except Exception:
         with db() as con:
@@ -329,7 +329,7 @@ async def pre_checkout(query: PreCheckoutQuery):
                     valid = False
         await query.answer(
             ok=valid,
-            error_message=None if valid else "Этот тестовый счёт недействителен или устарел.",
+            error_message=None if valid else "Счёт недействителен или устарел.",
         )
         return
     parts = query.invoice_payload.split(":")
@@ -393,7 +393,7 @@ async def successful_payment(message: Message):
                     VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)""",
                     (
                         message.from_user.id, message.from_user.username or "",
-                        f"beta_{parts[1]}", f"Бета-тест оплаты — {country_name}",
+                        f"beta_{parts[1]}", f"Аккаунт — {country_name}",
                         payment.total_amount, payment.telegram_payment_charge_id,
                         payment.provider_payment_charge_id, datetime.now(timezone.utc).isoformat(),
                     ),
